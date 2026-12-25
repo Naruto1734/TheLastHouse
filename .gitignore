@@ -1,12 +1,40 @@
-﻿[Ll]ibrary/
+﻿# Unity generated
+[Ll]ibrary/
 [Tt]emp/
 [Oo]bj/
 [Bb]uild/
 [Bb]uilds/
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+.sys/
+.utmp/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
 *.csproj
 *.sln
+*.slnx
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.DS_Store
+Thumbs.db
+
+# Build outputs
 *.apk
 *.aab
-.DS_Store
+*.unitypackage
+
+# Crash / local
+sysinfo.txt
+*.stackdump
