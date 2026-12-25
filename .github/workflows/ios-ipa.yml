@@ -6,7 +6,7 @@ on:
       target_os:
         description: "iOS deployment target (desired floor)"
         required: false
-        default: "14.0"
+        default: "15.0"
   push:
     branches: [main]
     paths:
@@ -23,7 +23,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 120
     env:
-      TLH_IOS_TARGET_OS: ${{ github.event.inputs.target_os || '14.0' }}
+      TLH_IOS_TARGET_OS: ${{ github.event.inputs.target_os || '15.0' }}
       TLH_IOS_EXPORT_PATH: Builds/iOS
       UNITY_VERSION: 6000.7.0f1
 
@@ -73,18 +73,19 @@ jobs:
           done
           echo "Scanned logs:$FOUND_LOG" | tee -a "$LOG"
           if grep -R "\[TLH iOS\]" . >> "$LOG" 2>/dev/null; then
-            echo "--- TLH iOS lines ---"
+            echo "--- TLH iOS lines (requested + final applied) ---"
             grep -R "\[TLH iOS\]" . || true
           else
             echo "No [TLH iOS] lines found in logs (export may have used a different log location)." | tee -a "$LOG"
           fi
-          echo "ProjectSettings iOSTargetOSVersionString:" | tee -a "$LOG"
+          echo "ProjectSettings iOSTargetOSVersionString (post-export):" | tee -a "$LOG"
           grep "iOSTargetOSVersionString" ProjectSettings/ProjectSettings.asset | tee -a "$LOG" || true
           echo "" | tee -a "$LOG"
           echo "COMPATIBILITY VERDICT:" | tee -a "$LOG"
-          echo "- Requested floor: ${TLH_IOS_TARGET_OS}" | tee -a "$LOG"
-          echo "- Unity 6000.7 commonly accepts iOS 13.0+; iOS 14.0 is expected to be accepted." | tee -a "$LOG"
-          echo "- If the [TLH iOS] log shows a different applied value than requested, Unity/packages rejected 14.0 and require the reported higher floor." | tee -a "$LOG"
+          echo "- Requested floor (default): ${TLH_IOS_TARGET_OS} (supports iPhone 7 / iOS 15.8.8, ARM64 + IL2CPP)" | tee -a "$LOG"
+          echo "- Unity 6000.7 commonly accepts iOS 13.0+; iOS 15.0 is expected to be accepted." | tee -a "$LOG"
+          echo "- Verify '[TLH iOS] Requested iOSTargetOSVersionString=' and '[TLH iOS] Final applied iOSTargetOSVersionString=' lines above match 15.0." | tee -a "$LOG"
+          echo "- If applied differs from requested, Unity/packages rejected 15.0 and require the reported higher floor." | tee -a "$LOG"
 
       - name: Locate exported Xcode project
         id: locate

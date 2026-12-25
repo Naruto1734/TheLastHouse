@@ -11,12 +11,12 @@ namespace TheLastHouse.EditorTools
     /// Usage:
     ///   -executeMethod TheLastHouse.EditorTools.TLHBuildIOS.BuildIOS
     /// Env (optional):
-    ///   TLH_IOS_TARGET_OS=14.0   (desired iOS deployment target floor)
+    ///   TLH_IOS_TARGET_OS=15.0   (desired iOS deployment target floor)
     ///   TLH_IOS_EXPORT_PATH=Builds/iOS
     /// </summary>
     public static class TLHBuildIOS
     {
-        private const string DefaultTargetOS = "14.0";
+        private const string DefaultTargetOS = "15.0"; // iPhone 7 supports up to iOS 15.8.8; ARM64+IL2CPP
         private const string DefaultExportPath = "Builds/iOS";
 
         public static void BuildIOS()
@@ -37,18 +37,19 @@ namespace TheLastHouse.EditorTools
             // Request desired deployment target, then read back to report actual accepted value.
             PlayerSettings.iOSTargetOSVersionString = desired;
             string actual = PlayerSettings.iOSTargetOSVersionString;
+            Debug.Log("[TLH iOS] Requested iOSTargetOSVersionString=" + desired);
+            Debug.Log("[TLH iOS] Final applied iOSTargetOSVersionString=" + actual);
             if (!string.Equals(actual, desired, StringComparison.Ordinal))
             {
-                Debug.LogWarning("[TLH iOS] Requested iOSTargetOSVersionString=" + desired +
-                    " but Unity/PlayerSettings applied " + actual +
+                Debug.LogWarning("[TLH iOS] MISMATCH: requested=" + desired + " applied=" + actual +
                     ". Unity 6000.7/packages may require a higher iOS floor; CI will report this value.");
             }
             else
             {
-                Debug.Log("[TLH iOS] iOSTargetOSVersionString accepted: " + actual);
+                Debug.Log("[TLH iOS] ACCEPTED: requested and applied iOSTargetOSVersionString match (" + actual + ").");
             }
 
-            // Guard: Unity 6 generally supports iOS 13+; 14.0 is expected to be accepted.
+            // Guard: Unity 6/6000.x generally supports iOS 13+; 15.0 is expected to be accepted.
             // Log a clear verdict for CI logs.
             Version requestedVer;
             Version actualVer;
@@ -57,11 +58,12 @@ namespace TheLastHouse.EditorTools
             if (requestedParsed && actualParsed && actualVer < requestedVer)
             {
                 Debug.LogError("[TLH iOS] COMPATIBILITY: requested iOS " + desired +
-                    " was NOT accepted (actual " + actual + "). Bump TLH_IOS_TARGET_OS / project floor.");
+                    " was NOT accepted (final applied " + actual + "). Bump TLH_IOS_TARGET_OS / project floor.");
             }
             else
             {
-                Debug.Log("[TLH iOS] COMPATIBILITY: iOS " + actual + " is accepted (requested " + desired + ").");
+                Debug.Log("[TLH iOS] COMPATIBILITY: final applied iOS " + actual +
+                    " (requested " + desired + ", Unity 6000.7 expected to accept 15.0).");
             }
 
             string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));

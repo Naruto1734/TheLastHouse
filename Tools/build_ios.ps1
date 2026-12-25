@@ -1,6 +1,6 @@
 param(
     [string]$EditorVersion = "6000.7.0f1",
-    [string]$TargetOS = "14.0",
+    [string]$TargetOS = "15.0",
     [string]$ExportPath = "Builds/iOS"
 )
 
