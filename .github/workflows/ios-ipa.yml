@@ -1,0 +1,193 @@
+name: iOS Xcode Export / IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_os:
+        description: "iOS deployment target (desired floor)"
+        required: false
+        default: "14.0"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ios-ipa.yml"
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - "Tools/build_ios.ps1"
+      - "Tools/UnityStubs.cs"
+
+jobs:
+  export-ios:
+    name: Unity iOS export (Xcode project) + IPA
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      TLH_IOS_TARGET_OS: ${{ github.event.inputs.target_os || '14.0' }}
+      TLH_IOS_EXPORT_PATH: Builds/iOS
+      UNITY_VERSION: 6000.7.0f1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-iOS-${{ env.UNITY_VERSION }}-${{ hashFiles('Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            Library-iOS-${{ env.UNITY_VERSION }}-
+            Library-iOS-
+
+      # Requires Unity license secrets for batch activation:
+      # UNITY_LICENSE (or UNITY_SERIAL / UNITY_EMAIL / UNITY_PASSWORD depending on license type)
+      - name: Unity - Export iOS Xcode project (ARM64/IL2CPP)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          unityVersion: ${{ env.UNITY_VERSION }}
+          targetPlatform: iOS
+          buildMethod: TheLastHouse.EditorTools.TLHBuildIOS.BuildIOS
+          allowDirtyBuild: true
+          customParameters: -nographics
+
+      - name: Report iOS target OS compatibility (requested vs applied)
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="Logs/ios-export-compat.log"
+          mkdir -p Logs
+          echo "Requested TLH_IOS_TARGET_OS=${TLH_IOS_TARGET_OS}" | tee "$LOG"
+          # game-ci places editor log under build/ or logs; also capture our own TLH lines from any log
+          FOUND_LOG=""
+          for f in build/*.log Logs/*.log *.log; do
+            if [ -f "$f" ]; then FOUND_LOG="$FOUND_LOG $f"; fi
+          done
+          echo "Scanned logs:$FOUND_LOG" | tee -a "$LOG"
+          if grep -R "\[TLH iOS\]" . >> "$LOG" 2>/dev/null; then
+            echo "--- TLH iOS lines ---"
+            grep -R "\[TLH iOS\]" . || true
+          else
+            echo "No [TLH iOS] lines found in logs (export may have used a different log location)." | tee -a "$LOG"
+          fi
+          echo "ProjectSettings iOSTargetOSVersionString:" | tee -a "$LOG"
+          grep "iOSTargetOSVersionString" ProjectSettings/ProjectSettings.asset | tee -a "$LOG" || true
+          echo "" | tee -a "$LOG"
+          echo "COMPATIBILITY VERDICT:" | tee -a "$LOG"
+          echo "- Requested floor: ${TLH_IOS_TARGET_OS}" | tee -a "$LOG"
+          echo "- Unity 6000.7 commonly accepts iOS 13.0+; iOS 14.0 is expected to be accepted." | tee -a "$LOG"
+          echo "- If the [TLH iOS] log shows a different applied value than requested, Unity/packages rejected 14.0 and require the reported higher floor." | tee -a "$LOG"
+
+      - name: Locate exported Xcode project
+        id: locate
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Searching for Xcode project..."
+          find Builds -maxdepth 4 -name "*.xcodeproj" -print || true
+          XCODEPROJ=$(find Builds -maxdepth 4 -name "Unity-iPhone.xcodeproj" | head -n 1)
+          if [ -z "$XCODEPROJ" ]; then
+            XCODEPROJ=$(find Builds -maxdepth 4 -name "*.xcodeproj" | head -n 1)
+          fi
+          if [ -z "$XCODEPROJ" ]; then
+            echo "No .xcodeproj found under Builds/. Export may have failed."
+            exit 1
+          fi
+          XCODEDIR=$(dirname "$XCODEPROJ")
+          echo "xcodeproj=$XCODEPROJ" >> "$GITHUB_OUTPUT"
+          echo "xcodedir=$XCODEDIR" >> "$GITHUB_OUTPUT"
+          echo "Found: $XCODEPROJ"
+
+      - name: Xcode archive (unsigned / signing-ready)
+        shell: bash
+        env:
+          XCODEPROJ: ${{ steps.locate.outputs.xcodeproj }}
+          XCODEDIR: ${{ steps.locate.outputs.xcodedir }}
+        run: |
+          set -euo pipefail
+          mkdir -p Builds/IPA/Payload
+          ARCHIVE_PATH="Builds/TheLastHouse.xcarchive"
+          # Unsigned archive: works without Apple signing secrets. Becomes signing-ready when secrets/profiles are provided.
+          if [ -n "${{ secrets.IOS_TEAM_ID }}" ]; then
+            echo "Signing secrets detected (IOS_TEAM_ID present) - attempting signing-ready archive."
+            xcodebuild \
+              -project "$XCODEPROJ" \
+              -scheme "Unity-iPhone" \
+              -configuration Release \
+              -sdk iphoneos \
+              -archivePath "$ARCHIVE_PATH" \
+              archive \
+              DEVELOPMENT_TEAM="${{ secrets.IOS_TEAM_ID }}" \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY="${{ secrets.IOS_CODE_SIGN_IDENTITY }}" \
+              PROVISIONING_PROFILE_SPECIFIER="${{ secrets.IOS_PROVISIONING_PROFILE_SPECIFIER }}" \
+              PRODUCT_BUNDLE_IDENTIFIER="${{ secrets.IOS_BUNDLE_ID }}" \
+              -allowProvisioningUpdates || \
+            xcodebuild \
+              -project "$XCODEPROJ" \
+              -scheme "Unity-iPhone" \
+              -configuration Release \
+              -sdk iphoneos \
+              -archivePath "$ARCHIVE_PATH" \
+              archive \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
+          else
+            echo "No Apple signing secrets; building unsigned archive."
+            xcodebuild \
+              -project "$XCODEPROJ" \
+              -scheme "Unity-iPhone" \
+              -configuration Release \
+              -sdk iphoneos \
+              -archivePath "$ARCHIVE_PATH" \
+              archive \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
+          fi
+
+          # Package .app into an unsigned .ipa (install/signing requires proper provisioning for device use)
+          APP_PATH=$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 2 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app found in archive; listing archive contents:"
+            find "$ARCHIVE_PATH" -maxdepth 4 -print || true
+            exit 1
+          fi
+          cp -R "$APP_PATH" Builds/IPA/Payload/
+          (cd Builds/IPA && zip -qry ../TheLastHouse-unsigned.ipa Payload)
+          echo "IPA created: Builds/TheLastHouse-unsigned.ipa"
+
+      - name: Upload Xcode project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheLastHouse-iOS-XcodeProject
+          path: |
+            Builds/iOS/**
+            !Builds/iOS/**/Library/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheLastHouse-iOS-IPA-unsigned
+          path: Builds/TheLastHouse-unsigned.ipa
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload export logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheLastHouse-iOS-export-logs
+          path: |
+            Logs/**
+            build/*.log
+            *.log
+          if-no-files-found: ignore
+          retention-days: 14
